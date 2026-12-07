@@ -6,7 +6,7 @@ Nguyễn Văn Đăng · MSSV `2A202603371` · Lớp L3A · Bài cá nhân. Xem [
 
 Công cụ AI đã dùng: OpenAI Codex hỗ trợ rà soát code, thiết lập thí nghiệm và đối chiếu kết quả.
 
-Artifact công khai trên Hugging Face. [Adapter PEFT](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/tree/a7033d4fd89d6bd65d5cb9308e5116a040b6f3bf) · [GGUF Q4_K_M](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/blob/a7033d4fd89d6bd65d5cb9308e5116a040b6f3bf/n21-Q4_K_M.gguf)
+Artifact công khai trên Hugging Face. [Adapter PEFT](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/tree/2623f9bab867d1e0e75ba8c6c1fffbbb8588a1ab) · [GGUF Q4_K_M](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/blob/2623f9bab867d1e0e75ba8c6c1fffbbb8588a1ab/n21-Q4_K_M.gguf) · [GGUF Q8_0](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/blob/2623f9bab867d1e0e75ba8c6c1fffbbb8588a1ab/n21-Q8_0.gguf)
 
 ## 1 · Mask audit
 Trong mẫu `A-0002`, mode `decision` tính loss trên 37/1.194 token, gồm lệnh `assign_vehicle` và token kết thúc. Tool results làm ngữ cảnh cho quyết định vì chúng do SQLite trả về. Xem [mask audit](mask_audit.md) và [kết quả gốc](../results/mask_audit.json).
