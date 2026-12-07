@@ -23,8 +23,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--adapter", required=True)
 ap.add_argument("--contract", default="tool", choices=["tool", "sql"])
 ap.add_argument("--quants", nargs="+", default=["Q8_0", "Q4_K_M"])
-ap.add_argument("--k", type=int, default=3)
-ap.add_argument("--limit", type=int)
+ap.add_argument("--k", type=int, help="must match the Hugging Face comparison (default: reuse its k)")
+ap.add_argument("--limit", type=int, help="first N items from the Hugging Face comparison")
 ap.add_argument("--port", type=int, default=8090, help="llama-server port (Colab already uses 8080)")
 ap.add_argument("--no-template-kwargs", action="store_true",
                 help="experiment: do NOT send enable_thinking=false to the server (what changes?)")
@@ -34,6 +34,32 @@ ap.add_argument("--scorer", default="exact")
 ap.add_argument("--threshold", type=float)
 ap.add_argument("--max-new", type=int, default=256)
 a = ap.parse_args()
+
+if a.limit is not None and a.limit < 1:
+    ap.error("--limit must be positive")
+if a.bench:
+    from labkit import custom
+    bench = custom.Bench(a.bench, default_scorer=a.scorer, threshold=a.threshold)
+    candidates = bench.items
+    id_key = "id"
+    reference = ROOT / "results" / "adapted-custom-zero.json"
+else:
+    candidates = [t for t in data.load_tasks() if t["split"] == "dev" and t["contract"] == a.contract]
+    id_key = "task_id"
+    reference = ROOT / "results" / f"adapted-{a.contract}-zero.json"
+if not reference.is_file():
+    ap.error(f"missing comparison from step 3: {reference}")
+before = json.loads(reference.read_text(encoding="utf-8"))
+if a.k is not None and a.k != before["k"]:
+    ap.error(f"--k must match step 3 ({before['k']})")
+k, temperature = before["k"], before["temperature"]
+reference_ids = set(before["task_ids"])
+matched = [item for item in candidates if item[id_key] in reference_ids]
+if not matched or {item[id_key] for item in matched} != reference_ids:
+    ap.error("step 3 task IDs do not match the selected contract or benchmark")
+if a.limit is not None and a.limit > len(matched):
+    ap.error(f"--limit exceeds the {len(matched)} items evaluated in step 3")
+dev = matched[:a.limit]
 
 banner("merge")
 merged = export.merge(a.adapter, "out/merged", model_id=a.model)
@@ -53,22 +79,15 @@ if a.no_template_kwargs:
     import labkit.prompts as P
     P.chat_kwargs = lambda: {}
 
-if a.bench:      # free track
-    from labkit import custom
-    bench = custom.Bench(a.bench, default_scorer=a.scorer, threshold=a.threshold)
-    dev = bench.items[: a.limit or None]
-    before = json.loads((ROOT / "results" / "adapted-custom-zero.json").read_text())
-else:
-    dev = [t for t in data.load_tasks() if t["split"] == "dev" and t["contract"] == a.contract][: a.limit or None]
-    before = json.loads((ROOT / "results" / f"adapted-{a.contract}-zero.json").read_text())
 rows = [before | {"name": "adapted (HF, trước export)"}]
-gpu = 99 if platform.system() == "Darwin" or os.environ.get("N21_GPU_LAYERS") else 0
+gpu = 99 if platform.system() == "Darwin" else 0
 for f in files:
     banner(f"serve {f.name}")
     with export.Server(tools["server"], f, port=a.port, gpu_layers=int(os.environ.get("N21_GPU_LAYERS", gpu))) as srv:
         be = ServerBackend(srv.url, label=f.name)
-        r = (custom.evaluate(be, bench, dev, mode="zero", k=a.k, max_new_tokens=a.max_new, label="live") if a.bench
-             else evaluate.run(be, dev, a.contract, mode="zero", k=a.k, label="live"))
+        r = (custom.evaluate(be, bench, dev, mode="zero", k=k, temperature=temperature,
+                             max_new_tokens=a.max_new, label="live") if a.bench
+             else evaluate.run(be, dev, a.contract, mode="zero", k=k, temperature=temperature, label="live"))
     r["name"] = f.name
     r["size_mb"] = round(f.stat().st_size / 1e6, 1)
     evaluate.save(r, "export-" + f.stem)
@@ -79,12 +98,14 @@ ids = rows[1]["task_ids"] if len(rows) > 1 else []
 if ids != before["task_ids"]:
     per = {t: before["per_task"][t] for t in ids}
     rows[0] = before | {"name": "adapted (HF, trước export · cùng task)", "task_ids": ids, "n_tasks": len(ids),
-                        "pass_k": round(sum(v == before["k"] for v in per.values()) / len(per), 4),
-                        "pass1": round(sum(per.values()) / (len(per) * before["k"]), 4)}
+                        "pass_k": round(sum(v == k for v in per.values()) / len(per), 4),
+                        "pass1": round(sum(per.values()) / (len(per) * k), 4),
+                        "format": None, "prompt_tokens_per_call": None, "tokens_per_solved": None}
 ids_ok = all(r["task_ids"] == rows[0]["task_ids"] for r in rows[1:])
 out = {"files": [{"file": r["name"], "size_mb": r.get("size_mb"), "pass_k": r["pass_k"], "pass1": r["pass1"],
                   "format": r["format"]} for r in rows],
-       "template_in_gguf": bool(tpl), "same_task_ids": bool(ids_ok), "template_kwargs_sent": not a.no_template_kwargs,
+       "template_in_gguf": bool(tpl), "same_task_ids": bool(ids_ok), "task_ids": ids,
+       "k": k, "temperature": temperature, "template_kwargs_sent": not a.no_template_kwargs,
        "track": "free" if a.bench else "logix", "bench": a.bench}
 (ROOT / "results" / "export.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
 print("\n" + evaluate.table(rows))

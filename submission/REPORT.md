@@ -1,34 +1,41 @@
 # LAB 21 · Báo cáo (1 trang)
 
-Nhóm: [điền tên thành viên] · Máy: [điền: Colab T4 / GPU / Mac / CPU] · Adapter: [điền: live do nhóm train / recorded của GV]
-Đường: [điền: LogiX / tự do: dữ liệu của nhóm, benchmark của nhóm, hay cả hai] · Model: [điền: Qwen3-0.6B hoặc model nhóm chọn]
-Repo: [điền tên repo theo SUBMISSION.md] · Thành viên và đóng góp: xem `TEAM.md`
-Link adapter / GGUF: [điền link HF hoặc Drive] · Công cụ AI đã dùng: [điền, hoặc "không"]
+Nguyễn Văn Đăng · MSSV `2A202603371` · Lớp L3A · Bài cá nhân. Xem [TEAM.md](../TEAM.md).
+
+Đường LogiX · Base `Qwen/Qwen3-0.6B` · Adapter `live` huấn luyện trên Google Colab Tesla T4 (FP16). [Notebook tái lập](../notebooks/Lab21_colab.ipynb) · [Phiên thực nghiệm Colab](https://colab.research.google.com/drive/1JY6jKGDSa5xEw8BnRvJqA4YAPFvNpxJt)
+
+Công cụ AI đã dùng: OpenAI Codex hỗ trợ rà soát code, thiết lập thí nghiệm và đối chiếu kết quả.
+
+Artifact công khai trên Hugging Face. [Adapter PEFT](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/tree/a7033d4fd89d6bd65d5cb9308e5116a040b6f3bf) · [GGUF Q4_K_M](https://huggingface.co/nguyenvandang/lab21-logix-qwen3-0.6b/blob/a7033d4fd89d6bd65d5cb9308e5116a040b6f3bf/n21-Q4_K_M.gguf)
 
 ## 1 · Mask audit
-[viết 2–3 câu: phần nào được tính loss, phần nào bị loại, vì sao]
+Trong mẫu `A-0002`, mode `decision` tính loss trên 37/1.194 token, gồm lệnh `assign_vehicle` và token kết thúc. Tool results làm ngữ cảnh cho quyết định vì chúng do SQLite trả về. Xem [mask audit](mask_audit.md) và [kết quả gốc](../results/mask_audit.json).
 
 ## 2 · Train
-Config: [điền r, α, target modules, lr, epochs] · rows: [số] · thời gian: [số] phút.
-[viết 1–2 câu: loss nói gì, và vì sao không dùng nó để kết luận]
+Kiểm tra dữ liệu trước train có 1.040 dòng tool-call từ 360 task train, với 0 `task_id` trùng dev. Tỷ lệ token mang loss là 3,08%. [Số liệu chuẩn bị dữ liệu](../results/data_audit.json)
 
-## 3 · Base vs adapted trên cùng dev task / benchmark item IDs (k = [số])
+Cấu hình LoRA `r=16`, `α=32`, `all-linear`, learning rate `2e-4`, batch hiệu dụng 8, 1 epoch, seed 21. Lượt train hoàn tất 130 bước trong 694,7 giây, cập nhật 10.092.544 tham số. Loss train ghi ở bước 5 và 130 lần lượt là 0,6454 và 0,0039. Chất lượng gọi tool được đo riêng trên tập dev bằng trạng thái SQLite sau từng lượt. [Metadata huấn luyện](../results/train_meta.json)
+
+## 3 · Base vs adapted trên cùng 60 task dev mỗi contract (k = 3)
 
 | | prompt | pass^k | tokens / solved |
 |---|---|---|---|
-| base (prompt tốt nhất) | [điền mode] | [số] | [số] |
-| adapted | zero | [số] | [số] |
-| regression: contract còn lại | base → adapted | [số] → [số] | |
+| Base tool-call | few-shot | 0.25 (15/60) | 14.207 |
+| Adapted tool-call | zero-shot | 0.97 (58/60) | 3.439 |
+| Hồi quy text-to-SQL | few-shot cả hai | 0.17 → 0.18 (10 → 11/60) | — |
 
-Kết luận: [viết: train có thắng prompt mạnh nhất không, trên contract nào, đổi lại cái gì]
+Trên 60 task tool-call, adapted vượt baseline few-shot từ 15 lên 58 task đạt cả ba lượt, với ít token hơn trên mỗi lượt đạt. Tỷ lệ câu trả lời SQL đúng định dạng tăng từ 67,22% lên 91,11%. Theo checker thực thi SQL, số task đạt cả ba lượt tăng một task. [So sánh gốc](../results/compare.json) · [Từng lượt chạy](../results/summary.md)
 
-## 4 · Export
-| file | MB | pass^k |
+## 4 · Export trên cùng 30 task tool-call (k = 3)
+
+| File | MB | pass^3 |
 |---|---|---|
-| trước export (HF) | — | [số] |
-| [điền file] | [số] | [số] |
+| Adapted HF | — | 0.9667 (29/30) |
+| `n21-f16.gguf` | 1.198,2 | 1.0000 (30/30) |
+| `n21-Q8_0.gguf` | 639,4 | 1.0000 (30/30) |
+| `n21-Q4_K_M.gguf` | 396,7 | 1.0000 (30/30) |
 
-[viết 1–2 câu: export có làm mất gì không? template có nằm trong GGUF không?]
+GGUF chứa chat template. Cả ba bản chạy với `llama-server --jinja` và gửi `enable_thinking=false`. Trên lát dev này, Q4_K_M đạt cùng số task ổn định như f16 với khoảng một phần ba dung lượng. [Kết quả round-trip](../results/export.json)
 
 ## 5 · Điều chúng tôi chưa chắc
-[viết: giới hạn của phép đo: số task, k, một seed, máy khác nhau …]
+Tập dev dùng các tình huống tổng hợp của cùng thế giới LogiX. Với một cấu hình lấy mẫu và ít lượt thử trên mỗi task, điểm có thể thay đổi nếu đổi seed hoặc môi trường chạy. So sánh HF với GGUF bao gồm cả thay đổi backend và chat template. So sánh các file GGUF với bản f16 trên cùng backend giúp quan sát ảnh hưởng của lượng tử hóa rõ hơn.
